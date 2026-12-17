@@ -1,0 +1,13 @@
+bs-anysearch-engine
+Copyright 2026 铂书 contributors
+
+本仓库是铂书（boshu）的 AnySearch 联网搜索插件，Rust 独立实现。
+
+接口依据 AnySearch 公开文档：
+  https://www.anysearch.com/docs
+
+设计参考 AnySearch 官方 DeepSeek Harness 插件（MIT）：
+  https://github.com/anysearch-team/anysearch-dsh
+仅借鉴 provider/工具分层、结果规范化、超时与凭证纪律；未复制其代码。
+
+许可：Apache-2.0。

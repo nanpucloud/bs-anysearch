@@ -1,0 +1,69 @@
+{
+  "id": "bs-anysearch-source",
+  "version": "0.1.0",
+  "api": "1",
+  "abi": "process",
+  "protocol": "boshu-plugin-v1",
+  "compat": ">=0.200",
+  "topologies": ["research", "backtest"],
+  "permissions": [],
+  "config_schema": "config.schema.json",
+  "provides": ["data_sources"],
+  "entry": "bin/bs-anysearch-engine",
+  "secrets": ["ANYSEARCH_API_KEY"],
+  "public_key": "<待确认：官方签名公钥 hex>",
+  "signature": "<待确认：对二进制字节的 Ed25519 签名 hex>",
+  "links": {
+    "docs": "https://github.com/nanpucloud/bs-anysearch",
+    "api_key": "https://www.anysearch.com/console/api-keys"
+  },
+  "ui": {
+    "summary": "联网搜索与网页正文抽取：通用关键词/信息搜索、17 个搜索域与 43 个垂类 tag 发现、URL 正文读取。走铂书查询出口，不进 PIT/快照/回测。",
+    "capabilities": [
+      "通用搜索：任意关键词、政策、新闻、公司动态等外部信息",
+      "垂类搜索：finance / academic / legal / code 等 43 个 tag",
+      "网页正文：URL → 标题 + 正文（上限 5 万字符）",
+      "能力发现：域目录、tag 与参数定义",
+      "匿名可用（20 次/天/IP）；自填 API Key 提高配额"
+    ],
+    "primary_secret": "ANYSEARCH_API_KEY",
+    "primary_label": "AnySearch API Key",
+    "key_url": "https://www.anysearch.com/console/api-keys",
+    "advanced": [
+      "max_results",
+      "zone",
+      "language",
+      "include_content",
+      "content_limit",
+      "extract_limit",
+      "tag",
+      "params",
+      "base_url",
+      "timeout_ms"
+    ]
+  },
+  "query_capabilities": {
+    "special_data": [
+      {
+        "id": "search/anysearch-web",
+        "label": "通用联网搜索"
+      },
+      {
+        "id": "search/anysearch-vertical",
+        "label": "垂类搜索（tag/params）"
+      },
+      {
+        "id": "search/anysearch-extract",
+        "label": "网页正文抽取"
+      },
+      {
+        "id": "search/anysearch-domains",
+        "label": "搜索域目录"
+      },
+      {
+        "id": "search/anysearch-sub-domains",
+        "label": "垂类能力与参数"
+      }
+    ]
+  }
+}

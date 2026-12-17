@@ -1,0 +1,35 @@
+# Changelog
+
+本文件记录 bs-anysearch 的版本变更。版本号遵循 [SemVer](https://semver.org/)。
+
+## [0.1.0] - 2026-12-17
+
+首个可运行版本。
+
+### 插件引擎
+
+- `abi: "process"`，stdin 一个 JSON、stdout 一个 JSON；只接受 `action=query`，不进入 PIT/快照/回测。
+- 5 个查询能力，全部挂在 `special_data` 域：
+  `search/anysearch-web`（通用搜索）、`search/anysearch-vertical`（垂类搜索）、
+  `search/anysearch-extract`（网页正文）、`search/anysearch-domains`（域目录）、
+  `search/anysearch-sub-domains`（tag 与参数定义）。
+- 通用搜索是默认能力；股票/财经只是 17 个搜索域之一，垂类 tag/params 由插件配置提供。
+- `finance.news` 的 CN long_form 按 `as_of` 的上海日期自动补 `date_range`。
+
+### 结果与错误
+
+- 非法 URL 保留行并标 `url_valid=0`，无 URL 用 `anysearch:<n>` 占位。
+- `published_at` 不可解析时 `event_time` 回退 `as_of`；`knowledge_time` 固定为 `as_of`。
+- 正文预算：搜索单条默认 4000、总量 40000；抽取默认 50000。
+- 401/402/403/415/422/429/502 映射为稳定 `anysearch.*` 错误码；消息带 `request_id`。
+- 匿名可用（20 次/天/IP）；`ANYSEARCH_API_KEY` 由铂书插件配置页录入并按 `manifest.secrets` 注入。
+
+### 配置页
+
+- `manifest.secrets` + `ui.primary_secret` + `links.api_key` 生成密钥输入框与「获取密钥」链接。
+- `config.schema.json` 提供 base_url/max_results/zone/language/content_limit/extract_limit/tag/params/timeout_ms。
+
+### 测试
+
+- wiremock 覆盖搜索映射、空结果、正文截断、`published_at` 回退、max_results 上限、错误码、发现接口与垂类参数。
+- `live_search_and_extract` 标 `#[ignore]`，手动带 Key 跑真实端点。

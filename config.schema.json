@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "base_url": {
+      "type": "string",
+      "default": "https://api.anysearch.com",
+      "title": "API 基址",
+      "description": "AnySearch REST 基址；一般不用改"
+    },
+    "max_results": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 10,
+      "title": "结果条数",
+      "description": "每次搜索返回 1–10 条"
+    },
+    "zone": {
+      "type": "string",
+      "enum": ["", "cn", "intl"],
+      "x-enumLabels": {"": "不指定", "cn": "中国", "intl": "国际"},
+      "default": "",
+      "title": "区域"
+    },
+    "language": {
+      "type": "string",
+      "default": "",
+      "title": "语言偏好",
+      "x-placeholder": "zh-CN / en"
+    },
+    "include_content": {
+      "type": "boolean",
+      "default": true,
+      "title": "搜索返回正文",
+      "description": "关闭时只返回标题/链接/摘要"
+    },
+    "content_limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50000,
+      "default": 4000,
+      "title": "单条正文上限",
+      "description": "搜索结果的 content 截断字符数；0 表示不返回"
+    },
+    "extract_limit": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50000,
+      "default": 50000,
+      "title": "抽取正文上限",
+      "description": "extract 返回正文的截断字符数"
+    },
+    "tag": {
+      "type": "string",
+      "default": "",
+      "title": "垂类 tag",
+      "x-placeholder": "finance.news",
+      "description": "仅垂类搜索使用；先用能力发现查参数"
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": true,
+      "default": {},
+      "title": "垂类参数",
+      "x-placeholder": "{\"market\":\"CN\",\"type\":\"long_form\"}",
+      "description": "按 sub-domains 返回的参数定义填写"
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 28000,
+      "default": 25000,
+      "title": "HTTP 超时（毫秒）",
+      "description": "插件单次调用上限 30 秒，留出收尾余量"
+    }
+  }
+}

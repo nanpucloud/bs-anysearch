@@ -1,0 +1,11 @@
+# 构建产物
+/target/
+/dist/
+**/target/
+*.rs.bk
+*.pdb
+
+# 环境/临时产物
+.env
+.DS_Store
+*.log
