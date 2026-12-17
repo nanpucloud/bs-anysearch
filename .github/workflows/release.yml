@@ -1,0 +1,141 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的 tag（如 v0.1.0）
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 检查签名密钥
+        env:
+          PUBLISHER_PRIVATE_KEY: ${{ secrets.PUBLISHER_PRIVATE_KEY }}
+        run: |
+          if [ -z "$PUBLISHER_PRIVATE_KEY" ]; then
+            echo "缺少 PUBLISHER_PRIVATE_KEY；在 Settings → Secrets and variables → Actions 添加" >&2
+            exit 1
+          fi
+
+      - name: 测试
+        run: cargo test --locked
+
+      - name: 构建
+        run: cargo build --release --locked
+
+      - name: 打包并签名
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PUBLISHER_PRIVATE_KEY: ${{ secrets.PUBLISHER_PRIVATE_KEY }}
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+              Ed25519PrivateKey,
+              Ed25519PublicKey,
+          )
+
+          root = Path(".").resolve()
+          cargo = (root / "Cargo.toml").read_text(encoding="utf-8")
+          version = next(
+              line.split('"')[1]
+              for line in cargo.splitlines()
+              if line.startswith("version = ")
+          )
+          tag = os.environ["TAG"].strip()
+          if tag != f"v{version}":
+              raise SystemExit(f"tag {tag} 与 Cargo 版本 {version} 不一致")
+
+          name = f"bs-anysearch-source-{version}"
+          stage = root / "dist" / name
+          binary = root / "target" / "release" / "bs-anysearch-engine"
+          if not binary.is_file():
+              raise SystemExit(f"缺二进制：{binary}")
+
+          if stage.exists():
+              shutil.rmtree(stage)
+          (stage / "bin").mkdir(parents=True)
+          target_binary = stage / "bin" / binary.name
+          target_binary.write_bytes(binary.read_bytes())
+          target_binary.chmod(0o755)
+          (stage / "config.schema.json").write_bytes(
+              (root / "config.schema.json").read_bytes()
+          )
+
+          key_text = os.environ["PUBLISHER_PRIVATE_KEY"].strip()
+          key = serialization.load_pem_private_key(key_text.encode(), password=None)
+          if not isinstance(key, Ed25519PrivateKey):
+              raise SystemExit("PUBLISHER_PRIVATE_KEY 不是 Ed25519 私钥")
+          public_key = key.public_key().public_bytes(
+              serialization.Encoding.Raw, serialization.PublicFormat.Raw
+          ).hex()
+          signature = key.sign(target_binary.read_bytes()).hex()
+
+          manifest = json.loads(
+              (root / "manifest.proposed.json").read_text(encoding="utf-8")
+          )
+          manifest["public_key"] = public_key
+          manifest["signature"] = signature
+          (stage / "manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          zip_path = root / "dist" / f"{name}.zip"
+          if zip_path.exists():
+              zip_path.unlink()
+          with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(stage.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(stage))
+          digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          (root / "dist" / "SHA256SUMS").write_text(
+              f"{digest}  {zip_path.name}\n", encoding="utf-8"
+          )
+          Ed25519PublicKey.from_public_bytes(
+              bytes.fromhex(public_key)
+          ).verify(bytes.fromhex(signature), target_binary.read_bytes())
+          print(f"已签名：{zip_path.name} public_key={public_key[:16]} sha256={digest}")
+          PY
+          python3 scripts/check_release.py
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip --clobber
+          else
+            gh release create "$TAG" dist/*.zip --title "bs-anysearch $TAG" --generate-notes
+          fi

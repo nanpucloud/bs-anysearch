@@ -33,3 +33,8 @@
 
 - wiremock 覆盖搜索映射、空结果、正文截断、`published_at` 回退、max_results 上限、错误码、发现接口与垂类参数。
 - `live_search_and_extract` 标 `#[ignore]`，手动带 Key 跑真实端点。
+
+### 发布
+
+- 新增 `.github/workflows/release.yml`：推送 `v*` tag 时用 `PUBLISHER_PRIVATE_KEY` 签名、打包并上传 GitHub Release；支持手动对已有 tag 运行。
+- 工作流校验 tag 与 `Cargo.toml` 版本一致，签完跑 `scripts/check_release.py`。

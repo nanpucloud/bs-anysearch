@@ -149,6 +149,21 @@ scripts/release.sh --no-tag --allow-dirty
 
 脚本只构建、打包、算 SHA256；签名必须离线用发布者私钥完成，脚本不接触私钥。
 
+### GitHub Release 自动发布
+
+`.github/workflows/release.yml` 在推送 `v*` tag 时自动测试、构建、签名、打包，并把 zip 上传到 GitHub Release。签名私钥放在仓库 secret `PUBLISHER_PRIVATE_KEY`（Ed25519 PEM 全文），只用于 Actions，不落仓库：
+
+Settings → Secrets and variables → Actions → New repository secret。
+
+对已有 tag 手动补发：Actions → release → Run workflow → tag 填 `v0.1.0`。命令行等价（需先 `gh auth login`）：
+
+```bash
+gh secret set PUBLISHER_PRIVATE_KEY < ~/.config/bs-ths/publisher.pem
+gh workflow run release.yml -f tag=v0.1.0
+```
+
+secret 用的是与已装插件相同的发布者钥匙（指纹 `2af654439081bbd6`）。工作流会把 tag 与 `Cargo.toml` 版本做一致性校验，签完再跑 `scripts/check_release.py`。
+
 ## 文档
 
 - [`docs/架构-v1.md`](docs/架构-v1.md)
