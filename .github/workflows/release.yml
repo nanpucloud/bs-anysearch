@@ -19,10 +19,13 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.tag || github.ref_name }}
+      - name: 取源码
+        run: |
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${TAG}.tar.gz" \
+            | tar -xz --strip-components=1
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -47,7 +50,6 @@ jobs:
 
       - name: 打包并签名
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
           PUBLISHER_PRIVATE_KEY: ${{ secrets.PUBLISHER_PRIVATE_KEY }}
         run: |
           python3 -m pip install --quiet cryptography
@@ -132,7 +134,6 @@ jobs:
       - name: 发布
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.zip --clobber
