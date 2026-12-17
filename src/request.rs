@@ -10,6 +10,19 @@ use crate::registry::{
 use crate::EngineResult;
 
 #[derive(Debug, Default, Deserialize)]
+pub struct BatchItemInput {
+    pub query: Option<String>,
+    pub tag: Option<String>,
+    pub params: Option<Map<String, Value>>,
+    pub max_results: Option<u32>,
+    pub zone: Option<String>,
+    pub language: Option<String>,
+    pub include_content: Option<bool>,
+    pub content_limit: Option<usize>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
 pub struct OptionsInput {
     pub max_results: Option<u32>,
     pub zone: Option<String>,
@@ -18,6 +31,7 @@ pub struct OptionsInput {
     pub content_limit: Option<usize>,
     pub extract_limit: Option<usize>,
     pub format: Option<String>,
+    pub items: Option<Vec<BatchItemInput>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -119,6 +133,7 @@ pub struct Request {
     pub config: Config,
 }
 
+#[derive(Clone)]
 pub struct SearchOptions {
     pub max_results: u32,
     pub zone: Option<String>,
@@ -129,6 +144,17 @@ pub struct SearchOptions {
 }
 
 impl Request {
+    pub fn query_text_for(&self, item: Option<&BatchItemInput>) -> EngineResult<String> {
+        if let Some(value) = item
+            .and_then(|value| value.query.as_deref())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return Ok(value.to_string());
+        }
+        self.query_text()
+    }
+
     pub fn query_text(&self) -> EngineResult<String> {
         let explicit = self
             .query
@@ -154,33 +180,39 @@ impl Request {
     }
 
     pub fn search_options(&self) -> EngineResult<SearchOptions> {
-        let max_results = self
-            .options
-            .max_results
+        self.search_options_for(None)
+    }
+
+    pub fn search_options_for(&self, item: Option<&BatchItemInput>) -> EngineResult<SearchOptions> {
+        let max_results = item
+            .and_then(|value| value.max_results)
+            .or(self.options.max_results)
             .unwrap_or_else(|| self.config.max_results())
             .clamp(1, MAX_RESULTS);
-        let zone = parse_zone(self.options.zone.as_deref().or(self.config.zone.as_deref()))?;
-        let language = self
-            .options
-            .language
-            .as_deref()
+        let zone = parse_zone(
+            item.and_then(|value| value.zone.as_deref())
+                .or(self.options.zone.as_deref())
+                .or(self.config.zone.as_deref()),
+        )?;
+        let language = item
+            .and_then(|value| value.language.as_deref())
+            .or(self.options.language.as_deref())
             .or(self.config.language())
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let include_content = self
-            .options
-            .include_content
+        let include_content = item
+            .and_then(|value| value.include_content)
+            .or(self.options.include_content)
             .unwrap_or_else(|| self.config.include_content());
-        let content_limit = self
-            .options
-            .content_limit
+        let content_limit = item
+            .and_then(|value| value.content_limit)
+            .or(self.options.content_limit)
             .unwrap_or_else(|| self.config.content_limit())
             .min(MAX_CONTENT_LIMIT);
         let format = validate_format(
-            self.options
-                .format
-                .as_deref()
+            item.and_then(|value| value.format.as_deref())
+                .or(self.options.format.as_deref())
                 .or(self.config.format())
                 .unwrap_or(""),
         )?;
@@ -202,8 +234,12 @@ impl Request {
     }
 
     pub fn tag_value(&self) -> Option<String> {
-        self.tag
-            .as_deref()
+        self.tag_value_for(None)
+    }
+
+    pub fn tag_value_for(&self, item: Option<&BatchItemInput>) -> Option<String> {
+        item.and_then(|value| value.tag.as_deref())
+            .or(self.tag.as_deref())
             .or(self.config.tag.as_deref())
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -220,8 +256,12 @@ impl Request {
     }
 
     pub fn params_value(&self) -> Map<String, Value> {
-        self.params
-            .clone()
+        self.params_value_for(None)
+    }
+
+    pub fn params_value_for(&self, item: Option<&BatchItemInput>) -> Map<String, Value> {
+        item.and_then(|value| value.params.clone())
+            .or_else(|| self.params.clone())
             .unwrap_or_else(|| self.config.params.clone())
     }
 }

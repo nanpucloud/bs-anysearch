@@ -53,6 +53,7 @@ async fn per_request_fields_override_config() {
         content_limit: Some(10),
         extract_limit: None,
         format: Some("markdown".to_string()),
+        items: None,
     };
 
     dispatch(&item).await.expect("rows");

@@ -2,6 +2,16 @@
 
 本文件记录 bs-anysearch 的版本变更。版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.1] - 2026-12-17
+
+### 新增
+
+- 批量逐条参数：`options.items` 支持 1–5 条，每条独立 `query`/`tag`/`params`/`options`；缺省时仍用 `symbols` + 共享 options。
+
+### 测试
+
+- 新增逐条 tag/format 与 item 缺 query 的测试。
+
 ## [0.2.0] - 2026-12-17
 
 对齐 AnySearch 官方 DSH 插件的工具面。

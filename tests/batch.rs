@@ -1,5 +1,5 @@
 use bs_anysearch_engine::registry::BATCH;
-use bs_anysearch_engine::request::OptionsInput;
+use bs_anysearch_engine::request::{BatchItemInput, OptionsInput};
 use bs_anysearch_engine::{dispatch, Config, Request};
 use serde_json::{json, Value};
 use wiremock::matchers::{body_json, method, path};
@@ -135,4 +135,69 @@ async fn batch_applies_tag_and_format() {
     let body: Value = serde_json::from_slice(&received[0].body).expect("body");
     assert_eq!(body["tag"], "finance.news");
     assert_eq!(body["format"], "markdown");
+}
+
+#[tokio::test]
+async fn batch_items_override_tag_and_format() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/search"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(ok_body()))
+        .mount(&server)
+        .await;
+
+    let mut item = request(
+        &[],
+        Config {
+            base_url: Some(server.uri()),
+            ..Default::default()
+        },
+    );
+    item.options = OptionsInput {
+        items: Some(vec![
+            BatchItemInput {
+                query: Some("a".to_string()),
+                tag: Some("finance.news".to_string()),
+                format: Some("markdown".to_string()),
+                ..Default::default()
+            },
+            BatchItemInput {
+                query: Some("b".to_string()),
+                tag: Some("code.snippet".to_string()),
+                ..Default::default()
+            },
+        ]),
+        ..Default::default()
+    };
+    let rows = dispatch(&item).await.expect("rows");
+    assert_eq!(rows.len(), 2);
+
+    let received = server.received_requests().await.expect("requests");
+    let bodies: Vec<Value> = received
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).expect("body"))
+        .collect();
+    let a = bodies.iter().find(|body| body["query"] == "a").expect("a");
+    assert_eq!(a["tag"], "finance.news");
+    assert_eq!(a["format"], "markdown");
+    let b = bodies.iter().find(|body| body["query"] == "b").expect("b");
+    assert_eq!(b["tag"], "code.snippet");
+    assert!(b.get("format").is_none());
+}
+
+#[tokio::test]
+async fn batch_items_require_query() {
+    let mut item = request(
+        &[],
+        Config {
+            base_url: Some("http://127.0.0.1:1".to_string()),
+            ..Default::default()
+        },
+    );
+    item.options = OptionsInput {
+        items: Some(vec![BatchItemInput::default()]),
+        ..Default::default()
+    };
+    let error = dispatch(&item).await.unwrap_err();
+    assert_eq!(error.0, "anysearch.invalid_request");
 }

@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `search/anysearch-web` | `POST /v1/search` | `query` 或 `symbols` = 查询词 | 通用信息/关键词搜索，默认能力 |
 | `search/anysearch-vertical` | `POST /v1/search` + `tag`/`params` | `query`/`symbols`；`tag`/`params` 可逐次传 | 财经、学术、法律、代码等 43 个垂类 tag |
-| `search/anysearch-batch` | `POST /v1/search` ×N | `symbols` = 1–5 个查询词 | 并发批量搜索，失败项独立成行 |
+| `search/anysearch-batch` | `POST /v1/search` ×N | `options.items` 或 `symbols` = 1–5 | 并发批量搜索，逐条可带 tag/params/options，失败项独立 |
 | `search/anysearch-extract` | `POST /v1/extract` | `symbols[0]` = http(s) URL | 网页正文（服务端上限 5 万字符） |
 | `search/anysearch-domains` | `GET /v1/domains` | 无 | 17 个搜索域目录 |
 | `search/anysearch-sub-domains` | `GET /v1/sub-domains` | `symbols` = 1–5 个域名 | tag 与参数定义 |
@@ -125,7 +125,14 @@ curl -G 'http://127.0.0.1:18090/api/data/query' \
   --data-urlencode 'options={"max_results":3,"format":"markdown"}'
 ```
 
-批量：`capability=search/anysearch-batch`，`symbols` 用逗号分隔 1–5 个查询词。
+批量：`capability=search/anysearch-batch`。简单场景用 `symbols` 传 1–5 个查询词，共享 `options`；逐条独立参数用 `options.items`：
+
+```json
+{"items":[
+  {"query":"A股","tag":"finance.news","params":{"market":"CN","type":"long_form"}},
+  {"query":"tokio","tag":"code.snippet","max_results":3}
+]}
+```
 
 它是查询源，不要在数据页绑定成某个域的权威源；`read` 会被 `data.query_capability_invalid` 拒绝。
 

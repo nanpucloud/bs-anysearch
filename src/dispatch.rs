@@ -127,52 +127,60 @@ pub async fn dispatch(request: &Request) -> EngineResult<Vec<Value>> {
     }
 }
 
+struct BatchJob {
+    query: String,
+    options: SearchOptions,
+    tag: Option<String>,
+    params: Map<String, Value>,
+}
+
 async fn batch_search(
     request: &Request,
     client: &ApiClient,
     as_of: &str,
 ) -> EngineResult<Vec<Value>> {
-    let queries = batch_queries(request)?;
-    let options = request.search_options()?;
-    let tag = request.tag_value();
-    let params = tag.as_ref().map(|tag| vertical_params(request, tag, as_of));
+    let jobs = batch_jobs(request)?;
     let mut set = JoinSet::new();
-    for (index, query) in queries.iter().enumerate() {
+    for (index, job) in jobs.iter().enumerate() {
         let client = client.clone();
-        let vertical = tag.as_deref().zip(params.as_ref());
-        let body = search_body(query, &options, vertical, as_of);
+        let body = search_body(
+            &job.query,
+            &job.options,
+            job.tag.as_deref().zip(Some(&job.params)),
+            as_of,
+        );
         set.spawn(async move { (index, client.post("/v1/search", body).await) });
     }
     let mut results: Vec<Option<EngineResult<EnvelopeData>>> =
-        (0..queries.len()).map(|_| None).collect();
+        (0..jobs.len()).map(|_| None).collect();
     while let Some(joined) = set.join_next().await {
         let (index, result) =
             joined.map_err(|error| ("anysearch.batch".to_string(), error.to_string()))?;
         results[index] = Some(result);
     }
     let mut rows = Vec::new();
-    for (index, (query, result)) in queries.iter().zip(results).enumerate() {
+    for (index, (job, result)) in jobs.iter().zip(results).enumerate() {
         match result {
             Some(Ok(envelope)) => {
                 let mut item_rows = search_rows(
                     &envelope.data,
-                    query,
+                    &job.query,
                     as_of,
-                    options.content_limit,
-                    options.include_content,
+                    job.options.content_limit,
+                    job.options.include_content,
                     envelope.request_id.as_deref(),
                 );
                 for row in &mut item_rows {
-                    annotate_batch_row(row, index, query);
+                    annotate_batch_row(row, index, &job.query);
                 }
                 rows.extend(item_rows);
             }
             Some(Err((code, message))) => {
-                rows.push(error_row(index, query, as_of, &code, &message));
+                rows.push(error_row(index, &job.query, as_of, &code, &message));
             }
             None => rows.push(error_row(
                 index,
-                query,
+                &job.query,
                 as_of,
                 "anysearch.batch",
                 "批量查询没有返回结果",
@@ -180,6 +188,51 @@ async fn batch_search(
         }
     }
     Ok(rows)
+}
+
+fn batch_jobs(request: &Request) -> EngineResult<Vec<BatchJob>> {
+    if let Some(items) = request.options.items.as_deref() {
+        if items.is_empty() || items.len() > MAX_BATCH {
+            return Err((
+                "anysearch.invalid_request".to_string(),
+                format!("batch items 需要 1–{MAX_BATCH} 条"),
+            ));
+        }
+        let mut jobs = Vec::with_capacity(items.len());
+        for item in items {
+            let query = item
+                .query
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| {
+                    (
+                        "anysearch.invalid_request".to_string(),
+                        "batch item 需要 query".to_string(),
+                    )
+                })?;
+            jobs.push(BatchJob {
+                query: query.to_string(),
+                options: request.search_options_for(Some(item))?,
+                tag: request.tag_value_for(Some(item)),
+                params: request.params_value_for(Some(item)),
+            });
+        }
+        return Ok(jobs);
+    }
+    let queries = batch_queries(request)?;
+    let options = request.search_options()?;
+    let tag = request.tag_value();
+    let params = request.params_value();
+    Ok(queries
+        .into_iter()
+        .map(|query| BatchJob {
+            query,
+            options: options.clone(),
+            tag: tag.clone(),
+            params: params.clone(),
+        })
+        .collect())
 }
 
 fn search_body(
@@ -208,10 +261,6 @@ fn search_body(
         body.insert("format".to_string(), json!(format));
     }
     Value::Object(body)
-}
-
-fn vertical_params(request: &Request, tag: &str, as_of: &str) -> Map<String, Value> {
-    vertical_params_from(tag, &request.params_value(), as_of)
 }
 
 fn vertical_params_from(tag: &str, source: &Map<String, Value>, as_of: &str) -> Map<String, Value> {
