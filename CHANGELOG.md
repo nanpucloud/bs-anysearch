@@ -2,6 +2,21 @@
 
 本文件记录 bs-anysearch 的版本变更。版本号遵循 [SemVer](https://semver.org/)。
 
+## [0.2.0] - 2026-12-17
+
+对齐 AnySearch 官方 DSH 插件的工具面。
+
+### 新增
+
+- 逐次参数：`query`、`tag`、`params`、`options`（`max_results`/`zone`/`language`/`format`/`include_content`/`content_limit`/`extract_limit`）。
+- `search/anysearch-batch`：`symbols` 传 1–5 个查询词并发执行，失败项独立成行（`fields.ok=0` + `text_fields.error`）。
+- `format`：`json` / `markdown`。
+- 查询词优先取 `query`，回退 `symbols`；`tag`/`params` 优先取请求，回退插件配置。
+
+### 测试
+
+- 新增逐次参数、批量、`format`、批量上限与失败隔离测试。
+
 ## [0.1.0] - 2026-12-17
 
 首个可运行版本。

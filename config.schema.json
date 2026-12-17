@@ -19,8 +19,16 @@
     },
     "zone": {
       "type": "string",
-      "enum": ["", "cn", "intl"],
-      "x-enumLabels": {"": "不指定", "cn": "中国", "intl": "国际"},
+      "enum": [
+        "",
+        "cn",
+        "intl"
+      ],
+      "x-enumLabels": {
+        "": "不指定",
+        "cn": "中国",
+        "intl": "国际"
+      },
       "default": "",
       "title": "区域"
     },
@@ -74,6 +82,21 @@
       "default": 25000,
       "title": "HTTP 超时（毫秒）",
       "description": "插件单次调用上限 30 秒，留出收尾余量"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "",
+        "json",
+        "markdown"
+      ],
+      "x-enumLabels": {
+        "": "默认",
+        "json": "JSON",
+        "markdown": "Markdown"
+      },
+      "default": "",
+      "title": "返回格式"
     }
   }
 }

@@ -21,6 +21,7 @@ async fn search_error(status: u16, body: Value) -> (String, String) {
             base_url: Some(server.uri()),
             ..Default::default()
         },
+        ..Default::default()
     };
     dispatch(&item).await.unwrap_err()
 }
@@ -90,6 +91,7 @@ async fn invalid_json_is_invalid_response() {
             base_url: Some(server.uri()),
             ..Default::default()
         },
+        ..Default::default()
     };
     let error = dispatch(&item).await.unwrap_err();
     assert_eq!(error.0, "anysearch.invalid_response");
@@ -117,6 +119,7 @@ async fn extract_failure_maps_to_extract_failed() {
             base_url: Some(server.uri()),
             ..Default::default()
         },
+        ..Default::default()
     };
     let error = dispatch(&item).await.unwrap_err();
     assert_eq!(error.0, "anysearch.extract_failed");
@@ -135,6 +138,7 @@ async fn wrong_domain_is_rejected_before_http() {
             base_url: Some("http://127.0.0.1:1".to_string()),
             ..Default::default()
         },
+        ..Default::default()
     };
     let error = dispatch(&item).await.unwrap_err();
     assert_eq!(error.0, "anysearch.invalid_domain");

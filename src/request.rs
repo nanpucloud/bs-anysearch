@@ -10,6 +10,17 @@ use crate::registry::{
 use crate::EngineResult;
 
 #[derive(Debug, Default, Deserialize)]
+pub struct OptionsInput {
+    pub max_results: Option<u32>,
+    pub zone: Option<String>,
+    pub language: Option<String>,
+    pub include_content: Option<bool>,
+    pub content_limit: Option<usize>,
+    pub extract_limit: Option<usize>,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
 pub struct Config {
     pub base_url: Option<String>,
     pub timeout_ms: Option<u64>,
@@ -22,6 +33,7 @@ pub struct Config {
     pub content_limit: Option<usize>,
     pub extract_limit: Option<usize>,
     pub include_content: Option<bool>,
+    pub format: Option<String>,
 }
 
 impl Config {
@@ -71,23 +83,6 @@ impl Config {
         self.include_content.unwrap_or(true)
     }
 
-    pub fn zone(&self) -> EngineResult<Option<&str>> {
-        match self
-            .zone
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            None => Ok(None),
-            Some("cn") => Ok(Some("cn")),
-            Some("intl") => Ok(Some("intl")),
-            Some(other) => Err((
-                "anysearch.invalid_zone".to_string(),
-                format!("zone 只支持 cn 或 intl：{other}"),
-            )),
-        }
-    }
-
     pub fn language(&self) -> Option<&str> {
         self.language
             .as_deref()
@@ -95,22 +90,12 @@ impl Config {
             .filter(|value| !value.is_empty())
     }
 
-    pub fn tag(&self) -> EngineResult<&str> {
-        self.tag
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                (
-                    "anysearch.tag_required".to_string(),
-                    "垂类搜索需要 config.tag；先调用 search/anysearch-sub-domains 查 tag 与参数"
-                        .to_string(),
-                )
-            })
+    pub fn format(&self) -> Option<&str> {
+        self.format.as_deref()
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Request {
     #[serde(default)]
     pub action: String,
@@ -123,24 +108,144 @@ pub struct Request {
     #[serde(default)]
     pub symbols: Vec<String>,
     #[serde(default)]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub params: Option<Map<String, Value>>,
+    #[serde(default)]
+    pub options: OptionsInput,
+    #[serde(default)]
     pub config: Config,
+}
+
+pub struct SearchOptions {
+    pub max_results: u32,
+    pub zone: Option<String>,
+    pub language: Option<String>,
+    pub include_content: bool,
+    pub content_limit: usize,
+    pub format: Option<String>,
 }
 
 impl Request {
     pub fn query_text(&self) -> EngineResult<String> {
-        let text = self
-            .symbols
-            .iter()
-            .map(|value| value.trim())
+        let explicit = self
+            .query
+            .as_deref()
+            .map(str::trim)
             .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ");
+            .map(str::to_string);
+        let text = explicit.unwrap_or_else(|| {
+            self.symbols
+                .iter()
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
         if text.is_empty() {
             return Err((
                 "anysearch.invalid_request".to_string(),
-                "缺少查询词：symbols 至少给一个非空值".to_string(),
+                "缺少查询词：query 或 symbols 至少给一个非空值".to_string(),
             ));
         }
         Ok(text)
+    }
+
+    pub fn search_options(&self) -> EngineResult<SearchOptions> {
+        let max_results = self
+            .options
+            .max_results
+            .unwrap_or_else(|| self.config.max_results())
+            .clamp(1, MAX_RESULTS);
+        let zone = parse_zone(self.options.zone.as_deref().or(self.config.zone.as_deref()))?;
+        let language = self
+            .options
+            .language
+            .as_deref()
+            .or(self.config.language())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let include_content = self
+            .options
+            .include_content
+            .unwrap_or_else(|| self.config.include_content());
+        let content_limit = self
+            .options
+            .content_limit
+            .unwrap_or_else(|| self.config.content_limit())
+            .min(MAX_CONTENT_LIMIT);
+        let format = validate_format(
+            self.options
+                .format
+                .as_deref()
+                .or(self.config.format())
+                .unwrap_or(""),
+        )?;
+        Ok(SearchOptions {
+            max_results,
+            zone,
+            language,
+            include_content,
+            content_limit,
+            format,
+        })
+    }
+
+    pub fn extract_limit(&self) -> usize {
+        self.options
+            .extract_limit
+            .unwrap_or_else(|| self.config.extract_limit())
+            .min(MAX_CONTENT_LIMIT)
+    }
+
+    pub fn tag_value(&self) -> Option<String> {
+        self.tag
+            .as_deref()
+            .or(self.config.tag.as_deref())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    }
+
+    pub fn vertical_tag(&self) -> EngineResult<String> {
+        self.tag_value().ok_or_else(|| {
+            (
+                "anysearch.tag_required".to_string(),
+                "垂类搜索需要 tag；先调用 search/anysearch-sub-domains 查 tag 与参数".to_string(),
+            )
+        })
+    }
+
+    pub fn params_value(&self) -> Map<String, Value> {
+        self.params
+            .clone()
+            .unwrap_or_else(|| self.config.params.clone())
+    }
+}
+
+fn parse_zone(value: Option<&str>) -> EngineResult<Option<String>> {
+    match value.map(str::trim).filter(|item| !item.is_empty()) {
+        None => Ok(None),
+        Some("cn") => Ok(Some("cn".to_string())),
+        Some("intl") => Ok(Some("intl".to_string())),
+        Some(other) => Err((
+            "anysearch.invalid_zone".to_string(),
+            format!("zone 只支持 cn 或 intl：{other}"),
+        )),
+    }
+}
+
+fn validate_format(value: &str) -> EngineResult<Option<String>> {
+    match value.trim() {
+        "" => Ok(None),
+        "json" => Ok(Some("json".to_string())),
+        "markdown" => Ok(Some("markdown".to_string())),
+        other => Err((
+            "anysearch.invalid_format".to_string(),
+            format!("format 只支持 json 或 markdown：{other}"),
+        )),
     }
 }

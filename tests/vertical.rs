@@ -12,6 +12,7 @@ fn base_request(capability: &str, symbols: &[&str], as_of: &str) -> Request {
         as_of: as_of.to_string(),
         symbols: symbols.iter().map(|value| value.to_string()).collect(),
         config: Config::default(),
+        ..Default::default()
     }
 }
 

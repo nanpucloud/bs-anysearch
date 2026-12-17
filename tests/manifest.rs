@@ -62,5 +62,6 @@ fn manifest_declares_no_data_capabilities() {
 #[test]
 fn changelog_has_current_version() {
     let changelog = include_str!("../CHANGELOG.md");
-    assert!(changelog.contains("## [0.1.0]"));
+    let expected = format!("## [{}]", env!("CARGO_PKG_VERSION"));
+    assert!(changelog.contains(&expected));
 }

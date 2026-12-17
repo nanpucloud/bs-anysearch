@@ -29,6 +29,7 @@ struct Envelope {
     data: Value,
 }
 
+#[derive(Clone)]
 pub struct ApiClient {
     http: Client,
     base: String,

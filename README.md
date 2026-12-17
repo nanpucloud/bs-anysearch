@@ -15,8 +15,9 @@
 
 | 能力 id（域 `special_data`） | 端点 | 逐次入参 | 用途 |
 |---|---|---|---|
-| `search/anysearch-web` | `POST /v1/search` | `symbols` = 查询词 | 通用信息/关键词搜索，默认能力 |
-| `search/anysearch-vertical` | `POST /v1/search` + `tag`/`params` | `symbols` = 查询词；tag/params 来自插件配置 | 财经、学术、法律、代码等 43 个垂类 tag |
+| `search/anysearch-web` | `POST /v1/search` | `query` 或 `symbols` = 查询词 | 通用信息/关键词搜索，默认能力 |
+| `search/anysearch-vertical` | `POST /v1/search` + `tag`/`params` | `query`/`symbols`；`tag`/`params` 可逐次传 | 财经、学术、法律、代码等 43 个垂类 tag |
+| `search/anysearch-batch` | `POST /v1/search` ×N | `symbols` = 1–5 个查询词 | 并发批量搜索，失败项独立成行 |
 | `search/anysearch-extract` | `POST /v1/extract` | `symbols[0]` = http(s) URL | 网页正文（服务端上限 5 万字符） |
 | `search/anysearch-domains` | `GET /v1/domains` | 无 | 17 个搜索域目录 |
 | `search/anysearch-sub-domains` | `GET /v1/sub-domains` | `symbols` = 1–5 个域名 | tag 与参数定义 |
@@ -62,6 +63,13 @@ CN 的 `long_form` 还要求 `date_range`，插件会按 `as_of` 的上海日期
 }
 ```
 
+可选逐次字段（优先于插件配置）：
+
+- `query`：查询词；缺省时用 `symbols` 以空格拼接。
+- `tag`：垂类 tag，如 `finance.news`。
+- `params`：垂类参数对象，按 `sub-domains` 返回的定义填。
+- `options`：`max_results`、`zone`、`language`、`format`、`include_content`、`content_limit`、`extract_limit`。
+
 响应行保持铂书行契约形状（查询不做 PIT 过滤）：
 
 - `symbol`：结果 URL；无有效 URL 时用 `anysearch:<序号>`。
@@ -103,6 +111,22 @@ GET /api/data/query?source=bs-anysearch-source&domain=special_data
   &symbols=关键词
 ```
 
+逐次垂类与选项：
+
+```bash
+curl -G 'http://127.0.0.1:18090/api/data/query' \
+  --data-urlencode 'source=bs-anysearch-source' \
+  --data-urlencode 'domain=special_data' \
+  --data-urlencode 'as_of=2026-12-17T12:00:00' \
+  --data-urlencode 'capability=search/anysearch-vertical' \
+  --data-urlencode 'query=A股' \
+  --data-urlencode 'tag=finance.news' \
+  --data-urlencode 'params={"market":"CN","type":"long_form"}' \
+  --data-urlencode 'options={"max_results":3,"format":"markdown"}'
+```
+
+批量：`capability=search/anysearch-batch`，`symbols` 用逗号分隔 1–5 个查询词。
+
 它是查询源，不要在数据页绑定成某个域的权威源；`read` 会被 `data.query_capability_invalid` 拒绝。
 
 ## 限制
@@ -122,6 +146,7 @@ GET /api/data/query?source=bs-anysearch-source&domain=special_data
 | `anysearch.invalid_url` | extract 的 URL 不是 http(s) 绝对地址 |
 | `anysearch.tag_required` | 垂类搜索没配 `tag` |
 | `anysearch.invalid_zone` | `zone` 不是 `cn`/`intl` |
+| `anysearch.invalid_format` | `format` 不是 `json`/`markdown` |
 | `anysearch.unauthorized` / `forbidden` | Key 无效/过期/禁用 |
 | `anysearch.quota_exhausted` | 匿名或账号配额用尽（HTTP 402） |
 | `anysearch.rate_limited` | 触发限流（HTTP 429） |

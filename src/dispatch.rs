@@ -1,12 +1,14 @@
 use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
+use tokio::task::JoinSet;
 
-use crate::client::ApiClient;
+use crate::client::{ApiClient, EnvelopeData};
 use crate::registry::{
-    DOMAIN, DOMAINS as CAP_DOMAINS, EXTRACT, MAX_DISCOVERY_DOMAINS, SUB_DOMAINS, VERTICAL, WEB,
+    BATCH, DOMAIN, DOMAINS as CAP_DOMAINS, EXTRACT, MAX_BATCH, MAX_DISCOVERY_DOMAINS, SUB_DOMAINS,
+    VERTICAL, WEB,
 };
-use crate::request::Request;
+use crate::request::{Request, SearchOptions};
 use crate::rows::{
     cn_date, domain_rows, extract_row, is_http_url, normalize_as_of, search_rows, sub_domain_rows,
 };
@@ -41,31 +43,35 @@ pub async fn dispatch(request: &Request) -> EngineResult<Vec<Value>> {
     match capability {
         WEB => {
             let query = request.query_text()?;
-            let body = search_body(request, &query, None)?;
+            let options = request.search_options()?;
+            let body = search_body(&query, &options, None, &as_of);
             let envelope = client.post("/v1/search", body).await?;
             Ok(search_rows(
                 &envelope.data,
                 &query,
                 &as_of,
-                request.config.content_limit(),
-                request.config.include_content(),
+                options.content_limit,
+                options.include_content,
                 envelope.request_id.as_deref(),
             ))
         }
         VERTICAL => {
-            let tag = request.config.tag()?.to_string();
+            let tag = request.vertical_tag()?;
             let query = request.query_text()?;
-            let body = search_body(request, &query, Some((&tag, &as_of)))?;
+            let options = request.search_options()?;
+            let params = request.params_value();
+            let body = search_body(&query, &options, Some((&tag, &params)), &as_of);
             let envelope = client.post("/v1/search", body).await?;
             Ok(search_rows(
                 &envelope.data,
                 &query,
                 &as_of,
-                request.config.content_limit(),
-                request.config.include_content(),
+                options.content_limit,
+                options.include_content,
                 envelope.request_id.as_deref(),
             ))
         }
+        BATCH => batch_search(request, &client, &as_of).await,
         EXTRACT => {
             let url = request
                 .symbols
@@ -89,7 +95,7 @@ pub async fn dispatch(request: &Request) -> EngineResult<Vec<Value>> {
                 &envelope.data,
                 url,
                 &as_of,
-                request.config.extract_limit(),
+                request.extract_limit(),
                 envelope.request_id.as_deref(),
             )])
         }
@@ -121,35 +127,95 @@ pub async fn dispatch(request: &Request) -> EngineResult<Vec<Value>> {
     }
 }
 
-fn search_body(
+async fn batch_search(
     request: &Request,
+    client: &ApiClient,
+    as_of: &str,
+) -> EngineResult<Vec<Value>> {
+    let queries = batch_queries(request)?;
+    let options = request.search_options()?;
+    let tag = request.tag_value();
+    let params = tag.as_ref().map(|tag| vertical_params(request, tag, as_of));
+    let mut set = JoinSet::new();
+    for (index, query) in queries.iter().enumerate() {
+        let client = client.clone();
+        let vertical = tag.as_deref().zip(params.as_ref());
+        let body = search_body(query, &options, vertical, as_of);
+        set.spawn(async move { (index, client.post("/v1/search", body).await) });
+    }
+    let mut results: Vec<Option<EngineResult<EnvelopeData>>> =
+        (0..queries.len()).map(|_| None).collect();
+    while let Some(joined) = set.join_next().await {
+        let (index, result) =
+            joined.map_err(|error| ("anysearch.batch".to_string(), error.to_string()))?;
+        results[index] = Some(result);
+    }
+    let mut rows = Vec::new();
+    for (index, (query, result)) in queries.iter().zip(results).enumerate() {
+        match result {
+            Some(Ok(envelope)) => {
+                let mut item_rows = search_rows(
+                    &envelope.data,
+                    query,
+                    as_of,
+                    options.content_limit,
+                    options.include_content,
+                    envelope.request_id.as_deref(),
+                );
+                for row in &mut item_rows {
+                    annotate_batch_row(row, index, query);
+                }
+                rows.extend(item_rows);
+            }
+            Some(Err((code, message))) => {
+                rows.push(error_row(index, query, as_of, &code, &message));
+            }
+            None => rows.push(error_row(
+                index,
+                query,
+                as_of,
+                "anysearch.batch",
+                "批量查询没有返回结果",
+            )),
+        }
+    }
+    Ok(rows)
+}
+
+fn search_body(
     query: &str,
-    vertical: Option<(&str, &str)>,
-) -> EngineResult<Value> {
+    options: &SearchOptions,
+    vertical: Option<(&str, &Map<String, Value>)>,
+    as_of: &str,
+) -> Value {
     let mut body = Map::new();
     body.insert("query".to_string(), json!(query));
-    body.insert(
-        "max_results".to_string(),
-        json!(request.config.max_results()),
-    );
-    if let Some((tag, as_of)) = vertical {
+    body.insert("max_results".to_string(), json!(options.max_results));
+    if let Some((tag, params)) = vertical {
         body.insert("tag".to_string(), json!(tag));
-        let params = vertical_params(request, tag, as_of);
+        let params = vertical_params_from(tag, params, as_of);
         if !params.is_empty() {
             body.insert("params".to_string(), Value::Object(params));
         }
     }
-    if let Some(zone) = request.config.zone()? {
+    if let Some(zone) = &options.zone {
         body.insert("zone".to_string(), json!(zone));
     }
-    if let Some(language) = request.config.language() {
+    if let Some(language) = &options.language {
         body.insert("language".to_string(), json!(language));
     }
-    Ok(Value::Object(body))
+    if let Some(format) = &options.format {
+        body.insert("format".to_string(), json!(format));
+    }
+    Value::Object(body)
 }
 
 fn vertical_params(request: &Request, tag: &str, as_of: &str) -> Map<String, Value> {
-    let mut params = request.config.params.clone();
+    vertical_params_from(tag, &request.params_value(), as_of)
+}
+
+fn vertical_params_from(tag: &str, source: &Map<String, Value>, as_of: &str) -> Map<String, Value> {
+    let mut params = source.clone();
     // finance.news 的 CN long_form 要求 date_range，按 as_of 的上海日期补上。
     if tag == "finance.news"
         && params.get("market").and_then(Value::as_str) == Some("CN")
@@ -160,6 +226,59 @@ fn vertical_params(request: &Request, tag: &str, as_of: &str) -> Map<String, Val
         params.insert("date_range".to_string(), json!(format!("{day}..{day}")));
     }
     params
+}
+
+fn annotate_batch_row(row: &mut Value, index: usize, query: &str) {
+    if let Value::Object(map) = row {
+        if let Some(Value::Object(fields)) = map.get_mut("fields") {
+            fields.insert("batch_index".to_string(), json!(index));
+            fields.insert("ok".to_string(), json!(1));
+        }
+        if let Some(Value::Object(text)) = map.get_mut("text_fields") {
+            text.insert("query".to_string(), json!(query));
+        }
+    }
+}
+
+fn error_row(index: usize, query: &str, as_of: &str, code: &str, message: &str) -> Value {
+    let mut fields = Map::new();
+    fields.insert("batch_index".to_string(), json!(index));
+    fields.insert("ok".to_string(), json!(0));
+    let mut text = Map::new();
+    text.insert("query".to_string(), json!(query));
+    text.insert("error_code".to_string(), json!(code));
+    text.insert("error".to_string(), json!(message));
+    text.insert("source_kind".to_string(), json!("web"));
+    json!({
+        "symbol": format!("anysearch:error:{index}"),
+        "value": 0.0,
+        "event_time": as_of,
+        "knowledge_time": as_of,
+        "fields": Value::Object(fields),
+        "text_fields": Value::Object(text),
+    })
+}
+
+fn batch_queries(request: &Request) -> EngineResult<Vec<String>> {
+    let queries: Vec<String> = request
+        .symbols
+        .iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    if queries.is_empty() {
+        return Err((
+            "anysearch.invalid_request".to_string(),
+            "batch 需要 1–5 个查询词（symbols）".to_string(),
+        ));
+    }
+    if queries.len() > MAX_BATCH {
+        return Err((
+            "anysearch.invalid_request".to_string(),
+            format!("batch 最多 {MAX_BATCH} 个查询词"),
+        ));
+    }
+    Ok(queries)
 }
 
 fn requested_domains(request: &Request) -> EngineResult<Vec<String>> {

@@ -12,6 +12,7 @@ fn request(symbols: &[&str], config: Config) -> Request {
         as_of: "2026-12-17T12:00:00".to_string(),
         symbols: symbols.iter().map(|value| value.to_string()).collect(),
         config,
+        ..Default::default()
     }
 }
 

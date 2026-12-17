@@ -33,6 +33,7 @@ async fn domains_are_mapped_to_rows() {
             base_url: Some(server.uri()),
             ..Default::default()
         },
+        ..Default::default()
     };
     let rows = dispatch(&item).await.expect("rows");
     assert_eq!(rows.len(), 2);

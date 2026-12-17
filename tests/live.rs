@@ -20,6 +20,7 @@ async fn live_search_and_extract() {
             max_results: Some(1),
             ..Default::default()
         },
+        ..Default::default()
     };
     let rows = dispatch(&search).await.expect("真实搜索失败");
     assert!(!rows.is_empty(), "真实搜索没有返回结果");
@@ -31,6 +32,7 @@ async fn live_search_and_extract() {
         as_of: String::new(),
         symbols: vec!["https://example.com".to_string()],
         config: Config::default(),
+        ..Default::default()
     };
     let rows = dispatch(&extract).await.expect("真实抽取失败");
     let content = rows[0]["text_fields"]["content"]
